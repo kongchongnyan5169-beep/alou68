@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>阿乐68</title>
+<meta name="description" content="百家乐对子概率计算器">
+<style>
+:root{
+  --bg:#f3f1ea;--card:#fff;--ink:#1d2a24;--sub:#5f6d66;--line:#d6d9d0;
+  --felt:#1f4d3a;--felt-ink:#f5efd8;--good:#1a7f4b;--bad:#b3392f;--gold:#b8892b;
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0f1a15;--card:#17261f;--ink:#e9efe9;--sub:#93a69b;--line:#2b3f35;
+    --felt:#0c2e21;--felt-ink:#f1e8c8;--good:#4fd18b;--bad:#ff7a6e;--gold:#e0b04a;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0f1a15;--card:#17261f;--ink:#e9efe9;--sub:#93a69b;--line:#2b3f35;
+  --felt:#0c2e21;--felt-ink:#f1e8c8;--good:#4fd18b;--bad:#ff7a6e;--gold:#e0b04a;
+}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Serif SC","Songti SC",Georgia,serif;line-height:1.5}
+main{max-width:480px;margin:0 auto;padding:16px}
+h1{font-size:20px;margin:4px 0 12px}
+.panel{background:var(--felt);color:var(--felt-ink);border-radius:14px;padding:16px;margin-bottom:14px}
+.big{font-size:44px;font-weight:700;line-height:1.1}
+.row{display:flex;justify-content:space-between;gap:12px;align-items:baseline;flex-wrap:wrap}
+.small{font-size:13px;opacity:.85}
+.verdict{margin-top:10px;padding:8px 10px;border-radius:8px;font-size:15px;background:rgba(255,255,255,.12)}
+.verdict.go{background:var(--good);color:#04160d;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.k{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 2px;text-align:center;color:var(--ink);font:inherit;cursor:pointer;min-height:64px}
+.k:active{transform:scale(.96)}
+.k:focus-visible,.ctl button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.k b{display:block;font-size:22px}
+.k span{font-size:13px;color:var(--sub)}
+.k.hot{border-color:var(--good);box-shadow:inset 0 0 0 1px var(--good)}
+.k:disabled{opacity:.35}
+.ctl{display:flex;gap:8px;margin:14px 0}
+.ctl button{flex:1;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-size:15px;cursor:pointer}
+.set{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;font-size:14px}
+.set label{display:flex;justify-content:space-between;align-items:center;margin:6px 0}
+.set input{width:80px;padding:6px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;text-align:right}
+.note{font-size:12.5px;color:var(--sub);margin-top:12px}
+</style>
+</head>
+<body>
+<main>
+<h1>阿乐68</h1>
+
+<section class="panel" aria-live="polite">
+  <div class="row"><span class="small">闲对 / 庄对出现概率</span><span class="small" id="left">剩余 0 张</span></div>
+  <div class="big" id="p">0.00%</div>
+  <div class="small" id="th">盈亏平衡线 8.33%</div>
+  <div class="row" style="margin-top:8px"><span>每注期望值</span><b id="ev">0.00</b></div>
+  <div class="verdict" id="verdict"></div>
+</section>
+
+<div class="grid" id="grid"></div>
+
+<div class="ctl">
+  <button id="undo">撤销上一张</button>
+  <button id="reset">新牌靴</button>
+</div>
+
+<section class="set">
+  <label>牌副数 <input id="decks" type="number" min="1" max="8" value="8" inputmode="numeric"></label>
+  <label>对子赔率(1赔几) <input id="pay" type="number" min="1" step="1" value="11" inputmode="numeric"></label>
+  <label>预估切牌后不发的张数 <input id="cut" type="number" min="0" value="14" inputmode="numeric"></label>
+</section>
+
+<p class="note">每发出一张牌(包括闲、庄所有牌),点一下它的点数。10、J、Q、K 点数相同但算不同牌,对子要求同一牌面,所以分开记。闲对和庄对概率相同。若开局有烧牌,请把烧掉的牌也点进去。此工具只是概率计算,不保证盈利。</p>
+</main>
+
+<script>
+(function(){
+  var names=["A","2","3","4","5","6","7","8","9","10","J","Q","K"];
+  var cnt=[],hist=[];
+  var grid=document.getElementById("grid");
+  var decksEl=document.getElementById("decks"),payEl=document.getElementById("pay"),cutEl=document.getElementById("cut");
+  var btns=[];
+
+  function init(){
+    var d=Math.max(1,parseInt(decksEl.value)||8);
+    cnt=names.map(function(){return d*4});
+    hist=[];render();
+  }
+  names.forEach(function(n,i){
+    var b=document.createElement("button");
+    b.className="k";b.type="button";
+    b.addEventListener("click",function(){
+      if(cnt[i]>0){cnt[i]--;hist.push(i);render();}
+    });
+    grid.appendChild(b);btns.push(b);
+  });
+
+  function render(){
+    var N=cnt.reduce(function(a,b){return a+b},0);
+    var s=0;
+    cnt.forEach(function(c){s+=c*(c-1)});
+    var p=N>1?s/(N*(N-1)):0;
+    var pay=parseFloat(payEl.value)||11;
+    var be=1/(pay+1);
+    var ev=p*(pay+1)-1;
+    var cut=Math.max(0,parseInt(cutEl.value)||0);
+
+    document.getElementById("p").textContent=(p*100).toFixed(2)+"%";
+    document.getElementById("left").textContent="剩余 "+N+" 张";
+    document.getElementById("th").textContent="盈亏平衡线 "+(be*100).toFixed(2)+"%";
+    document.getElementById("ev").textContent=(ev>=0?"+":"")+ev.toFixed(3);
+
+    var v=document.getElementById("verdict");
+    if(N<=cut+4){
+      v.className="verdict";v.textContent="已接近切牌位置,这靴基本打不到了。";
+    }else if(p>be){
+      v.className="verdict go";v.textContent="概率高于平衡线,下对子有正期望。";
+    }else{
+      v.className="verdict";v.textContent="概率低于平衡线,不要下对子。还差 "+((be-p)*100).toFixed(2)+" 个百分点。";
+    }
+
+    var avg=N/13;
+    btns.forEach(function(b,i){
+      b.innerHTML="<b>"+names[i]+"</b><span>剩 "+cnt[i]+"</span>";
+      b.disabled=cnt[i]===0;
+      b.classList.toggle("hot",cnt[i]>avg*1.25&&cnt[i]>0);
+      b.setAttribute("aria-label",names[i]+" 剩 "+cnt[i]+" 张");
+    });
+  }
+
+  document.getElementById("undo").addEventListener("click",function(){
+    if(hist.length){cnt[hist.pop()]++;render();}
+  });
+  document.getElementById("reset").addEventListener("click",init);
+  decksEl.addEventListener("change",init);
+  payEl.addEventListener("input",render);
+  cutEl.addEventListener("input",render);
+  init();
+})();
+</script>
+</body>
+</html>
